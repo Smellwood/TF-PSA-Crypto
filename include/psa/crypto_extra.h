@@ -2046,6 +2046,126 @@ static inline struct psa_pake_operation_s psa_pake_operation_init(void)
 
 /**@}*/
 
+#if defined(TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED)
+/** \defgroup psa_key_encapsulation Key encapsulation (experimental)
+ * @{
+ */
+
+/* The key type and algorithm macros for ML-KEM are in a private header
+ * for now (see the comment at the top of that header). */
+#include "tf-psa-crypto/private/mlkem.h"
+
+/** Use a public key to generate a new shared secret key and associated
+ * ciphertext.
+ *
+ * This function follows the specification of psa_encapsulate() in the
+ * PSA Certified Crypto API 1.5.0, §10.12.3.
+ *
+ * The only supported algorithm is #PSA_ALG_ML_KEM, with a key of type
+ * #PSA_KEY_TYPE_ML_KEM_KEY_PAIR or #PSA_KEY_TYPE_ML_KEM_PUBLIC_KEY.
+ *
+ * \warning This function is experimental. It is only available when
+ *          #TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED is enabled. It may change or
+ *          be removed without notice.
+ *
+ * \param key               Identifier of the key to use for the
+ *                          encapsulation. It must be a public key or an
+ *                          asymmetric key pair. It must permit the usage
+ *                          #PSA_KEY_USAGE_ENCRYPT.
+ * \param alg               The key-encapsulation algorithm to use.
+ * \param[in] attributes    The attributes for the output key. The key type
+ *                          must be #PSA_KEY_TYPE_DERIVE, #PSA_KEY_TYPE_HMAC,
+ *                          #PSA_KEY_TYPE_RAW_DATA or a block cipher key type.
+ *                          If the key size is nonzero, it must be the size
+ *                          of the shared secret (256 bits for ML-KEM).
+ * \param[out] output_key   On success, an identifier for the newly created
+ *                          shared secret key. #PSA_KEY_ID_NULL on failure.
+ * \param[out] ciphertext   Buffer where the ciphertext is to be written.
+ * \param ciphertext_size   Size of the \p ciphertext buffer in bytes.
+ *                          #PSA_MLKEM_CIPHERTEXT_SIZE(\c bits) is
+ *                          sufficient, where \c bits is the size of \p key.
+ * \param[out] ciphertext_length On success, the number of bytes that make
+ *                          up the ciphertext.
+ *
+ * \retval #PSA_SUCCESS \emptydescription
+ * \retval #PSA_ERROR_BAD_STATE \emptydescription
+ * \retval #PSA_ERROR_INVALID_HANDLE \emptydescription
+ * \retval #PSA_ERROR_NOT_PERMITTED \emptydescription
+ * \retval #PSA_ERROR_ALREADY_EXISTS \emptydescription
+ * \retval #PSA_ERROR_BUFFER_TOO_SMALL \emptydescription
+ * \retval #PSA_ERROR_INVALID_ARGUMENT \emptydescription
+ * \retval #PSA_ERROR_NOT_SUPPORTED \emptydescription
+ * \retval #PSA_ERROR_INSUFFICIENT_ENTROPY \emptydescription
+ * \retval #PSA_ERROR_INSUFFICIENT_MEMORY \emptydescription
+ * \retval #PSA_ERROR_INSUFFICIENT_STORAGE \emptydescription
+ * \retval #PSA_ERROR_CORRUPTION_DETECTED \emptydescription
+ * \retval #PSA_ERROR_STORAGE_FAILURE \emptydescription
+ * \retval #PSA_ERROR_DATA_CORRUPT \emptydescription
+ * \retval #PSA_ERROR_DATA_INVALID \emptydescription
+ */
+psa_status_t psa_encapsulate(mbedtls_svc_key_id_t key,
+                             psa_algorithm_t alg,
+                             const psa_key_attributes_t *attributes,
+                             mbedtls_svc_key_id_t *output_key,
+                             uint8_t *ciphertext,
+                             size_t ciphertext_size,
+                             size_t *ciphertext_length);
+
+/** Use a private key to decapsulate a shared secret key from a ciphertext.
+ *
+ * This function follows the specification of psa_decapsulate() in the
+ * PSA Certified Crypto API 1.5.0, §10.12.3.
+ *
+ * The only supported algorithm is #PSA_ALG_ML_KEM, with a key of type
+ * #PSA_KEY_TYPE_ML_KEM_KEY_PAIR.
+ *
+ * \note ML-KEM reports an invalid ciphertext (of the correct length)
+ *       implicitly: the function succeeds and the output key has a
+ *       pseudorandom value ("implicit rejection", FIPS 203 §6.3).
+ *       A ciphertext of the wrong length is rejected with
+ *       #PSA_ERROR_INVALID_ARGUMENT.
+ *
+ * \warning This function is experimental. It is only available when
+ *          #TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED is enabled. It may change or
+ *          be removed without notice.
+ *
+ * \param key               Identifier of the key to use for the
+ *                          decapsulation. It must be an asymmetric key
+ *                          pair. It must permit the usage
+ *                          #PSA_KEY_USAGE_DECRYPT.
+ * \param alg               The key-encapsulation algorithm to use.
+ * \param[in] ciphertext    The ciphertext received from the other
+ *                          participant.
+ * \param ciphertext_length Size of the \p ciphertext buffer in bytes.
+ * \param[in] attributes    The attributes for the output key, with the
+ *                          same constraints as for psa_encapsulate().
+ * \param[out] output_key   On success, an identifier for the newly created
+ *                          shared secret key. #PSA_KEY_ID_NULL on failure.
+ *
+ * \retval #PSA_SUCCESS \emptydescription
+ * \retval #PSA_ERROR_BAD_STATE \emptydescription
+ * \retval #PSA_ERROR_INVALID_HANDLE \emptydescription
+ * \retval #PSA_ERROR_NOT_PERMITTED \emptydescription
+ * \retval #PSA_ERROR_ALREADY_EXISTS \emptydescription
+ * \retval #PSA_ERROR_INVALID_ARGUMENT \emptydescription
+ * \retval #PSA_ERROR_NOT_SUPPORTED \emptydescription
+ * \retval #PSA_ERROR_INSUFFICIENT_MEMORY \emptydescription
+ * \retval #PSA_ERROR_INSUFFICIENT_STORAGE \emptydescription
+ * \retval #PSA_ERROR_CORRUPTION_DETECTED \emptydescription
+ * \retval #PSA_ERROR_STORAGE_FAILURE \emptydescription
+ * \retval #PSA_ERROR_DATA_CORRUPT \emptydescription
+ * \retval #PSA_ERROR_DATA_INVALID \emptydescription
+ */
+psa_status_t psa_decapsulate(mbedtls_svc_key_id_t key,
+                             psa_algorithm_t alg,
+                             const uint8_t *ciphertext,
+                             size_t ciphertext_length,
+                             const psa_key_attributes_t *attributes,
+                             mbedtls_svc_key_id_t *output_key);
+
+/**@}*/
+#endif /* TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED */
+
 #ifdef __cplusplus
 }
 #endif

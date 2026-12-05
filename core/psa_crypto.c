@@ -24,6 +24,9 @@
 #include "psa_crypto_ffdh.h"
 #include "psa_crypto_hash.h"
 #include "psa_crypto_mac.h"
+#if defined(TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED)
+#include "psa_crypto_mlkem.h"
+#endif
 #include "psa_crypto_rsa.h"
 #include "psa_crypto_ecp.h"
 #include "psa_crypto_slot_management.h"
@@ -717,6 +720,15 @@ psa_status_t psa_import_key_into_slot(
 #endif /* (defined(MBEDTLS_PSA_BUILTIN_KEY_TYPE_RSA_KEY_PAIR_IMPORT) &&
            defined(MBEDTLS_PSA_BUILTIN_KEY_TYPE_RSA_KEY_PAIR_EXPORT)) ||
         * defined(MBEDTLS_PSA_BUILTIN_KEY_TYPE_RSA_PUBLIC_KEY) */
+#if defined(TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED)
+        if (PSA_KEY_TYPE_IS_ML_KEM(type)) {
+            return tf_psa_crypto_mlkem_import_key(attributes,
+                                                  data, data_length,
+                                                  key_buffer, key_buffer_size,
+                                                  key_buffer_length,
+                                                  bits);
+        }
+#endif /* TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED */
     }
 
     return PSA_ERROR_NOT_SUPPORTED;
@@ -1342,6 +1354,11 @@ psa_status_t psa_export_key_internal(
     if (key_type_is_raw_bytes(type) ||
         PSA_KEY_TYPE_IS_RSA(type)   ||
         PSA_KEY_TYPE_IS_ECC(type)   ||
+#if defined(TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED)
+        /* ML-KEM keys are stored in the export format: the seed pair
+         * (d || z) for a key pair, ek for a public key. */
+        PSA_KEY_TYPE_IS_ML_KEM(type) ||
+#endif
         PSA_KEY_TYPE_IS_DH(type)) {
         return psa_export_key_buffer_internal(
             key_buffer, key_buffer_size,
@@ -1411,6 +1428,16 @@ psa_status_t psa_export_public_key_internal(
     size_t *data_length)
 {
     psa_key_type_t type = attributes->type;
+
+#if defined(TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED)
+    if (PSA_KEY_TYPE_IS_ML_KEM(type)) {
+        return tf_psa_crypto_mlkem_export_public_key(attributes,
+                                                     key_buffer,
+                                                     key_buffer_size,
+                                                     data, data_size,
+                                                     data_length);
+    }
+#endif /* TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED */
 
     if (PSA_KEY_TYPE_IS_PUBLIC_KEY(type) &&
         (PSA_KEY_TYPE_IS_RSA(type) || PSA_KEY_TYPE_IS_ECC(type) ||
@@ -8186,6 +8213,183 @@ psa_status_t psa_key_agreement_iop_abort(
 #endif
 }
 
+#if defined(TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED)
+/****************************************************************/
+/* Key encapsulation */
+/****************************************************************/
+
+/* Note: ML-KEM is currently the only key-encapsulation algorithm that we
+ * support. It is implemented by the PQCP driver, which we call directly
+ * rather than through the driver dispatch layer. Encapsulation and
+ * decapsulation entry points should be added to the dispatch layer once
+ * the driver wrapper generator has been reworked.
+ */
+
+/* Validate the parameters that are common to psa_encapsulate() and
+ * psa_decapsulate(), apart from the key itself. */
+static psa_status_t validate_key_encapsulation_params(
+    const psa_key_attributes_t *attributes,
+    psa_algorithm_t alg)
+{
+    if (!PSA_ALG_IS_KEY_ENCAPSULATION(alg)) {
+        return PSA_ERROR_INVALID_ARGUMENT;
+    }
+    if (alg != PSA_ALG_ML_KEM) {
+        return PSA_ERROR_NOT_SUPPORTED;
+    }
+
+    /* All key-encapsulation algorithms can output a key of type
+     * PSA_KEY_TYPE_DERIVE or PSA_KEY_TYPE_HMAC. ML-KEM produces a
+     * uniformly pseudorandom shared secret, so it can also output
+     * block-cipher keys. As with key agreement, we also allow
+     * PSA_KEY_TYPE_RAW_DATA. */
+    psa_key_type_t key_type = psa_get_key_type(attributes);
+    if (key_type != PSA_KEY_TYPE_DERIVE &&
+        key_type != PSA_KEY_TYPE_HMAC &&
+        key_type != PSA_KEY_TYPE_RAW_DATA &&
+        key_type != PSA_KEY_TYPE_AES &&
+        key_type != PSA_KEY_TYPE_ARIA &&
+        key_type != PSA_KEY_TYPE_CAMELLIA) {
+        return PSA_ERROR_INVALID_ARGUMENT;
+    }
+    /* If the key size is nonzero, it must be the size of the shared
+     * secret. */
+    if (psa_get_key_bits(attributes) != 0 &&
+        psa_get_key_bits(attributes) !=
+        PSA_BYTES_TO_BITS(PSA_MLKEM_SHARED_SECRET_SIZE)) {
+        return PSA_ERROR_INVALID_ARGUMENT;
+    }
+
+    return PSA_SUCCESS;
+}
+
+psa_status_t psa_encapsulate(mbedtls_svc_key_id_t key,
+                             psa_algorithm_t alg,
+                             const psa_key_attributes_t *attributes,
+                             mbedtls_svc_key_id_t *output_key,
+                             uint8_t *ciphertext_external,
+                             size_t ciphertext_size,
+                             size_t *ciphertext_length)
+{
+    psa_status_t status = PSA_ERROR_CORRUPTION_DETECTED;
+    psa_status_t unlock_status = PSA_ERROR_CORRUPTION_DETECTED;
+    psa_key_slot_t *slot = NULL;
+    uint8_t shared_secret[PSA_MLKEM_SHARED_SECRET_SIZE];
+    size_t shared_secret_length = 0;
+    LOCAL_OUTPUT_DECLARE(ciphertext_external, ciphertext);
+
+    *output_key = MBEDTLS_SVC_KEY_ID_INIT;
+    *ciphertext_length = 0;
+
+    status = validate_key_encapsulation_params(attributes, alg);
+    if (status != PSA_SUCCESS) {
+        return status;
+    }
+
+    status = psa_get_and_lock_transparent_key_slot_with_policy(
+        key, &slot, PSA_KEY_USAGE_ENCRYPT, alg);
+    if (status != PSA_SUCCESS) {
+        return status;
+    }
+
+    if (!PSA_KEY_TYPE_IS_ML_KEM(slot->attr.type)) {
+        status = PSA_ERROR_INVALID_ARGUMENT;
+        goto exit;
+    }
+
+    LOCAL_OUTPUT_ALLOC(ciphertext_external, ciphertext_size, ciphertext);
+
+    status = tf_psa_crypto_mlkem_encapsulate(&slot->attr,
+                                             slot->key.data, slot->key.bytes,
+                                             alg,
+                                             ciphertext, ciphertext_size,
+                                             ciphertext_length,
+                                             shared_secret,
+                                             sizeof(shared_secret),
+                                             &shared_secret_length);
+
+exit:
+    unlock_status = psa_unregister_read_under_mutex(slot);
+    if (status == PSA_SUCCESS) {
+        status = unlock_status;
+    }
+    /* Copy the ciphertext back before creating the output key, so that
+     * we don't need to destroy the output key if the copy fails. */
+    LOCAL_OUTPUT_FREE(ciphertext_external, ciphertext);
+
+    if (status == PSA_SUCCESS) {
+        status = psa_import_key(attributes,
+                                shared_secret, shared_secret_length,
+                                output_key);
+    }
+
+    if (status != PSA_SUCCESS) {
+        *ciphertext_length = 0;
+    }
+    mbedtls_platform_zeroize(shared_secret, sizeof(shared_secret));
+    return status;
+}
+
+psa_status_t psa_decapsulate(mbedtls_svc_key_id_t key,
+                             psa_algorithm_t alg,
+                             const uint8_t *ciphertext_external,
+                             size_t ciphertext_length,
+                             const psa_key_attributes_t *attributes,
+                             mbedtls_svc_key_id_t *output_key)
+{
+    psa_status_t status = PSA_ERROR_CORRUPTION_DETECTED;
+    psa_status_t unlock_status = PSA_ERROR_CORRUPTION_DETECTED;
+    psa_key_slot_t *slot = NULL;
+    uint8_t shared_secret[PSA_MLKEM_SHARED_SECRET_SIZE];
+    size_t shared_secret_length = 0;
+    LOCAL_INPUT_DECLARE(ciphertext_external, ciphertext);
+
+    *output_key = MBEDTLS_SVC_KEY_ID_INIT;
+
+    status = validate_key_encapsulation_params(attributes, alg);
+    if (status != PSA_SUCCESS) {
+        return status;
+    }
+
+    status = psa_get_and_lock_transparent_key_slot_with_policy(
+        key, &slot, PSA_KEY_USAGE_DECRYPT, alg);
+    if (status != PSA_SUCCESS) {
+        return status;
+    }
+
+    if (slot->attr.type != PSA_KEY_TYPE_ML_KEM_KEY_PAIR) {
+        status = PSA_ERROR_INVALID_ARGUMENT;
+        goto exit;
+    }
+
+    LOCAL_INPUT_ALLOC(ciphertext_external, ciphertext_length, ciphertext);
+
+    status = tf_psa_crypto_mlkem_decapsulate(&slot->attr,
+                                             slot->key.data, slot->key.bytes,
+                                             alg,
+                                             ciphertext, ciphertext_length,
+                                             shared_secret,
+                                             sizeof(shared_secret),
+                                             &shared_secret_length);
+
+exit:
+    unlock_status = psa_unregister_read_under_mutex(slot);
+    if (status == PSA_SUCCESS) {
+        status = unlock_status;
+    }
+    LOCAL_INPUT_FREE(ciphertext_external, ciphertext);
+
+    if (status == PSA_SUCCESS) {
+        status = psa_import_key(attributes,
+                                shared_secret, shared_secret_length,
+                                output_key);
+    }
+
+    mbedtls_platform_zeroize(shared_secret, sizeof(shared_secret));
+    return status;
+}
+#endif /* TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED */
+
 /****************************************************************/
 /* Random generation */
 /****************************************************************/
@@ -8380,6 +8584,13 @@ static psa_status_t psa_validate_key_type_and_size_for_key_generation(
         }
     } else
 #endif /* defined(PSA_WANT_KEY_TYPE_DH_KEY_PAIR_GENERATE) */
+#if defined(TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED)
+    if (type == PSA_KEY_TYPE_ML_KEM_KEY_PAIR) {
+        if (!tf_psa_crypto_mlkem_is_parameter_set_supported(bits)) {
+            return PSA_ERROR_NOT_SUPPORTED;
+        }
+    } else
+#endif /* TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED */
     {
         return PSA_ERROR_NOT_SUPPORTED;
     }
@@ -8437,6 +8648,15 @@ psa_status_t psa_generate_key_internal(
                                              key_buffer_length);
     } else
 #endif /* defined(MBEDTLS_PSA_BUILTIN_KEY_TYPE_DH_KEY_PAIR_GENERATE) */
+
+#if defined(TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED)
+    if (type == PSA_KEY_TYPE_ML_KEM_KEY_PAIR) {
+        return tf_psa_crypto_mlkem_generate_key(attributes,
+                                                key_buffer,
+                                                key_buffer_size,
+                                                key_buffer_length);
+    } else
+#endif /* TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED */
     {
         (void) key_buffer_length;
         return PSA_ERROR_NOT_SUPPORTED;
@@ -8498,6 +8718,13 @@ psa_status_t psa_generate_key_custom(const psa_key_attributes_t *attributes,
             key_buffer_size = PSA_EXPORT_KEY_OUTPUT_SIZE(
                 attributes->type,
                 attributes->bits);
+#if defined(TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED)
+            /* The size macros in <psa/crypto_sizes.h> don't know about
+             * ML-KEM yet (see <tf-psa-crypto/private/mlkem.h>). */
+            if (attributes->type == PSA_KEY_TYPE_ML_KEM_KEY_PAIR) {
+                key_buffer_size = TF_PSA_CRYPTO_PQCP_MLKEM_SEED_SIZE;
+            }
+#endif /* TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED */
         } else {
             status = psa_driver_wrapper_get_key_buffer_size(
                 attributes, &key_buffer_size);
