@@ -1,8 +1,8 @@
 /**
  * \file tf-psa-crypto/private/pqcp-config.h
  *
- * \brief Define the mldsa-native configuration from the TF-PSA-Crypto
- *        configuration.
+ * \brief Define the mldsa-native and mlkem-native configuration from the
+ *        TF-PSA-Crypto configuration.
  *
  * This file defines configuration macros of mldsa-native that are
  * independent of the parameter set.
@@ -15,6 +15,12 @@
  * with `MLD_CONFIG_PARAMETER_SET` defined to the desired value each time.
  * We build mldsa-native via `wrap_mldsa_native.c`, and we declare
  * its functions in `wrap_mldsa_native.h`.
+ *
+ * The same file is also used as `MLK_CONFIG_FILE` for mlkem-native,
+ * with `MLK_CONFIG_PARAMETER_SET` playing the role of
+ * `MLD_CONFIG_PARAMETER_SET`. We build mlkem-native via
+ * `wrap_mlkem_native.c`, and we declare its functions in
+ * `wrap_mlkem_native.h`.
  */
 /*
  *  Copyright The Mbed TLS Contributors
@@ -71,5 +77,42 @@
 #endif /* TF_PSA_CRYPTO_PQCP_BUFFER_ALLOC */
 
 #endif /* TF_PSA_CRYPTO_PQCP_MLDSA_ENABLED */
+
+#if defined(TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED)
+
+#include <mbedtls/platform_util.h>
+
+/* Use our own zeroize function */
+#define MLK_CONFIG_CUSTOM_ZEROIZE
+#define mlk_zeroize mbedtls_platform_zeroize
+
+/* Don't expose internal functions to the linker. This lets the compiler
+ * optimize more. */
+#define MLK_CONFIG_INTERNAL_API_QUALIFIER static
+
+/* Set up mlkem-native for supporting multiple parameter sets.
+ * This only affects function names and the ability to share some
+ * parameter-set-independent functions. It's ok to use this even if we
+ * only activate one parameter set.
+ */
+#define MLK_CONFIG_MULTILEVEL_BUILD
+
+/* Prefix for exported function names.
+ *
+ * The function names will have this prefix, followed by
+ * the parameter set, e.g. tf_psa_crypto_pqcp_mlkem768_enc_derand().
+ *
+ * This is implemented through the macro `MLK_API_NAMESPACE()` in
+ * mlkem/mlkem_native.h, and `MLK_NAMESPACE()` (parameter-set-independent)
+ * and `MLK_NAMESPACE_K()` (parameter-set-specific) in mlkem/src/common.h.
+ */
+#define MLK_CONFIG_NAMESPACE_PREFIX tf_psa_crypto_pqcp_mlkem
+
+/* We have not integrated our RNG into mlkem-native. Instead, we call
+ * the deterministic functions (keypair_derand, enc_derand) directly,
+ * and take care of the RNG calls ourselves. */
+#define MLK_CONFIG_NO_RANDOMIZED_API
+
+#endif /* TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED */
 
 #endif  /* tf-psa-crypto/private/pqcp-config.h */

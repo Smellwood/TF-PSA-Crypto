@@ -4,3 +4,6 @@
 [submodule "mldsa-native"]
 	path = drivers/pqcp/mldsa-native
 	url = https://github.com/Mbed-TLS/mldsa-native
+[submodule "mlkem-native"]
+	path = drivers/pqcp/mlkem-native
+	url = https://github.com/pq-code-package/mlkem-native
