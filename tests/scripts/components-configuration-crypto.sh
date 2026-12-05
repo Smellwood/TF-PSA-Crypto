@@ -1676,6 +1676,19 @@ component_test_pqcp_own_shake_full () {
     ctest
 }
 
+component_test_pqcp_mlkem_768_only () {
+    msg "build: default + TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED, ML-KEM-768 only"
+    scripts/config.py set TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED
+    scripts/config.py set TF_PSA_CRYPTO_PQCP_MLKEM_768_ENABLED
+
+    cd $OUT_OF_SOURCE_DIR
+    cmake -DCMAKE_C_COMPILER=$ASAN_CC -DCMAKE_BUILD_TYPE:String=Asan "$TF_PSA_CRYPTO_ROOT_DIR"
+    cmake --build .
+
+    msg "test: default + TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED, ML-KEM-768 only"
+    ctest -R 'mlkem|psa_crypto$'
+}
+
 component_test_pqcp_own_shake_no_builtin () {
     msg "build: TF_PSA_CRYPTO_PQCP_OWN_SHAKE, built-in SHA3/SHAKE disabled"
     scripts/config.py set TF_PSA_CRYPTO_PQCP_MLDSA_ENABLED

@@ -311,6 +311,13 @@ function(tf_psa_crypto_add_test_suite suite_name)
         )
     endif()
 
+    if(${data_name} MATCHES "^psa_crypto_mlkem")
+        # Invasive test that accesses mlkem-native directly
+        target_include_directories(test_suite_${data_name}
+            PRIVATE ${PROJECT_SOURCE_DIR}/drivers/pqcp/mlkem-native/mlkem
+        )
+    endif()
+
     if(${data_name} MATCHES ${SKIP_TEST_SUITES_REGEX})
         message(STATUS "The test suite ${data_name} will not be executed.")
     else()

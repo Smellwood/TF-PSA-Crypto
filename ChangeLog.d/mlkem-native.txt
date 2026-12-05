@@ -1,0 +1,9 @@
+Features
+   * Experimental support for ML-KEM (FIPS 203), based on mlkem-native from
+     the Post-Quantum Code Package (PQCP), with the parameter sets
+     ML-KEM-512, ML-KEM-768 and ML-KEM-1024. When enabled, ML-KEM keys can
+     be imported, exported and generated, and the key-encapsulation
+     functions psa_encapsulate() and psa_decapsulate() from the PSA Crypto
+     API 1.3 support PSA_ALG_ML_KEM. This interface is experimental and may
+     change without notice. See TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED for more
+     information.
