@@ -2072,12 +2072,96 @@
 //#define TF_PSA_CRYPTO_PQCP_MLDSA_87_ENABLED
 
 /**
+ * \def TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED
+ *
+ * Enable mlkem-native from the PQCP (post-quantum code package) driver.
+ * This is an integration of https://github.com/pq-code-package/mlkem-native
+ * in TF-PSA-Crypto.
+ *
+ * This option enables the following components:
+ * - mlkem-native is included in the build. Its interface is only declared
+ *   in private headers.
+ * - A PSA driver for ML-KEM is included in the build. Its interface is
+ *   only declared in private headers.
+ * - The PSA API supports ML-KEM with transparent keys: key import, export,
+ *   generation and public key export, and the key-encapsulation functions
+ *   psa_encapsulate() and psa_decapsulate() with #PSA_ALG_ML_KEM.
+ *   The key type and algorithm macros are declared in the private header
+ *   <tf-psa-crypto/private/mlkem.h>.
+ *
+ * \note You must enable at least one parameter set:
+ *       #TF_PSA_CRYPTO_PQCP_MLKEM_512_ENABLED,
+ *       #TF_PSA_CRYPTO_PQCP_MLKEM_768_ENABLED or
+ *       #TF_PSA_CRYPTO_PQCP_MLKEM_1024_ENABLED.
+ *
+ * \warning This option is experimental. It may change or be removed without
+ *          notice.
+ *
+ * Module:  drivers/pqcp/src/wrap_mlkem_native.c
+ *          drivers/pqcp/src/psa_crypto_mlkem.c
+ *
+ * Uncomment to include mlkem-native in libtfpsacrypto.
+ */
+//#define TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED
+
+/**
+ * \def TF_PSA_CRYPTO_PQCP_MLKEM_512_ENABLED
+ *
+ * Enable ML-KEM-512 from mlkem-native in the PQCP driver.
+ *
+ * \warning This option is experimental. It may change or be removed without
+ *          notice.
+ *
+ * Requires: TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED
+ *
+ * Module:  drivers/pqcp/src/wrap_mlkem_native.c
+ *
+ * Uncomment to include ML-KEM-512 from mlkem-native in libtfpsacrypto.
+ */
+//#define TF_PSA_CRYPTO_PQCP_MLKEM_512_ENABLED
+
+/**
+ * \def TF_PSA_CRYPTO_PQCP_MLKEM_768_ENABLED
+ *
+ * Enable ML-KEM-768 from mlkem-native in the PQCP driver.
+ *
+ * \warning This option is experimental. It may change or be removed without
+ *          notice.
+ *
+ * Requires: TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED
+ *
+ * Module:  drivers/pqcp/src/wrap_mlkem_native.c
+ *
+ * Uncomment to include ML-KEM-768 from mlkem-native in libtfpsacrypto.
+ */
+//#define TF_PSA_CRYPTO_PQCP_MLKEM_768_ENABLED
+
+/**
+ * \def TF_PSA_CRYPTO_PQCP_MLKEM_1024_ENABLED
+ *
+ * Enable ML-KEM-1024 from mlkem-native in the PQCP driver.
+ *
+ * \warning This option is experimental. It may change or be removed without
+ *          notice.
+ *
+ * Requires: TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED
+ *
+ * Module:  drivers/pqcp/src/wrap_mlkem_native.c
+ *
+ * Uncomment to include ML-KEM-1024 from mlkem-native in libtfpsacrypto.
+ */
+//#define TF_PSA_CRYPTO_PQCP_MLKEM_1024_ENABLED
+
+/**
  * \def TF_PSA_CRYPTO_PQCP_OWN_SHAKE
  *
  * If this option is enabled, the MLDSA implementation from mldsa-native
  * (#TF_PSA_CRYPTO_PQCP_MLDSA_ENABLED) will use the SHAKE implementation
  * that's bundled with mldsa-native. Otherwise mldsa-native will use the
  * TF-PSA-Crypto SHAKE builtin that powers the PSA SHA3 and SHAKE APIs.
+ * Likewise, the MLKEM implementation from mlkem-native
+ * (#TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED) will use the SHA3 and SHAKE
+ * implementation that's bundled with mlkem-native.
  *
  * The mldsa-native SHAKE implementation is significantly faster on
  * processors that have vector instructions. On other architectures,

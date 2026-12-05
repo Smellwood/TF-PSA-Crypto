@@ -55,4 +55,14 @@
 #define PSA_WANT_ALG_SHAKE256 1
 #endif
 
+/* If MLKEM needs our SHA3/SHAKE, make sure they're enabled. */
+#if defined(MBEDTLS_PSA_CRYPTO_C) &&            \
+    !defined(TF_PSA_CRYPTO_PQCP_OWN_SHAKE) &&   \
+    defined(TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED)
+#define PSA_WANT_ALG_SHAKE128 1
+#define PSA_WANT_ALG_SHAKE256 1
+#define PSA_WANT_ALG_SHA3_256 1
+#define PSA_WANT_ALG_SHA3_512 1
+#endif
+
 #endif /* TF_PSA_CRYPTO_PRIVATE_CRYPTO_ADJUST_CONFIG_DEPENDENCIES_H */

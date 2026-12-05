@@ -600,5 +600,13 @@
 #endif
 #endif
 
+#if defined(TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED)
+#if !defined(TF_PSA_CRYPTO_PQCP_MLKEM_512_ENABLED) && \
+    !defined(TF_PSA_CRYPTO_PQCP_MLKEM_768_ENABLED) && \
+    !defined(TF_PSA_CRYPTO_PQCP_MLKEM_1024_ENABLED)
+#error "TF_PSA_CRYPTO_PQCP_MLKEM_ENABLED is enabled, but no MLKEM parameter set"
+#endif
+#endif
+
 /* *INDENT-ON* */
 #endif /* TF_PSA_CRYPTO_TF_PSA_CRYPTO_CHECK_CONFIG_H */
